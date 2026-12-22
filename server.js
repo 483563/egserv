@@ -11,30 +11,29 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocket.Server({ server });
 
-wss.on("connection", (clientWs, req) => {
-  console.log("Client connected from:", req.headers.origin || "unknown");
+wss.on("connection", (clientWs) => {
+  const pendingMessages = [];
 
   const upstreamWs = new WebSocket(TARGET_URL, {
     headers: {
-      Origin: req.headers.origin || "https://eaglercraft.com",
-    },
-  });
-
-  const queue = [];
-
-  clientWs.on("message", (data, isBinary) => {
-    if (upstreamWs.readyState === WebSocket.OPEN) {
-      upstreamWs.send(data, { binary: isBinary });
-    } else if (upstreamWs.readyState === WebSocket.CONNECTING) {
-      queue.push({ data, isBinary });
+      "Origin": "https://eagler263.eagler.host",
+      "User-Agent": "Mozilla/5.0"
     }
   });
 
   upstreamWs.on("open", () => {
     console.log("Connected to upstream:", TARGET_URL);
-    while (queue.length > 0) {
-      const msg = queue.shift();
-      upstreamWs.send(msg.data, { binary: msg.isBinary });
+    while (pendingMessages.length > 0) {
+      const { data, isBinary } = pendingMessages.shift();
+      upstreamWs.send(data, { binary: isBinary });
+    }
+  });
+
+  clientWs.on("message", (data, isBinary) => {
+    if (upstreamWs.readyState === WebSocket.OPEN) {
+      upstreamWs.send(data, { binary: isBinary });
+    } else if (upstreamWs.readyState === WebSocket.CONNECTING) {
+      pendingMessages.push({ data, isBinary });
     }
   });
 
@@ -49,4 +48,13 @@ wss.on("connection", (clientWs, req) => {
     clientWs.close();
   });
 
-  clientWs.on("
+  clientWs.on("close", () => upstreamWs.close());
+  upstreamWs.on("close", (code, reason) => {
+    console.log(`Upstream closed: ${code} ${reason.toString()}`);
+    clientWs.close();
+  });
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Relay listening on port ${PORT}`);
+});
